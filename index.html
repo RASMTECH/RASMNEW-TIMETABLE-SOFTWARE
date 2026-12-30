@@ -3647,27 +3647,56 @@ countySelect.addEventListener('change',()=>{
   const help=document.getElementById('rasmInstallHelp');
   const close=document.getElementById('rasmInstallHelpClose');
   if(!btn||!help)return;
-  let installPrompt=null;
+  // Capture Chrome's install event before the rest of the application starts.
+  let deferredInstallPrompt=null;
   const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
   const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)&&!window.MSStream;
-  function show(){if(!isStandalone())btn.hidden=false;}
-  if(!isStandalone())show();
-  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;show();});
-  window.addEventListener('appinstalled',()=>{installPrompt=null;btn.hidden=true;});
+  if(!isStandalone())btn.hidden=false;
+  window.addEventListener('beforeinstallprompt',event=>{
+    event.preventDefault();
+    deferredInstallPrompt=event;
+    btn.hidden=false;
+    btn.dataset.installReady='true';
+    btn.textContent='⬇ Install RASM 360';
+  });
+  window.addEventListener('appinstalled',()=>{
+    deferredInstallPrompt=null;
+    btn.hidden=true;
+    btn.dataset.installReady='false';
+    help.hidden=true;
+  });
   btn.addEventListener('click',async()=>{
-    if(installPrompt){installPrompt.prompt();try{await installPrompt.userChoice;}catch(e){}installPrompt=null;return;}
+    // Android Chrome opens its native confirmation from this direct user tap.
+    if(deferredInstallPrompt){
+      const installEvent=deferredInstallPrompt;
+      deferredInstallPrompt=null;
+      btn.disabled=true;
+      try{
+        await installEvent.prompt();
+        const choice=await installEvent.userChoice;
+        if(choice&&choice.outcome==='accepted')btn.hidden=true;
+        else btn.hidden=false;
+      }catch(error){
+        console.warn('RASM 360 install prompt could not be opened:',error);
+        btn.hidden=false;
+        help.hidden=false;
+      }finally{btn.disabled=false;}
+      return;
+    }
+    // Use instructions only when Chrome has not provided a native prompt.
     const p=document.getElementById('rasmInstallHelpText');
-    if(isIOS){p.innerHTML='On your iPhone or iPad, tap the <strong>Share</strong> icon in Safari, then choose <strong>Add to Home Screen</strong> and tap <strong>Add</strong>.';}
-    else if(location.protocol!=='https:'&&location.hostname!=='localhost'){p.innerHTML='This page must be published on a secure <strong>HTTPS</strong> website before your browser can install it as an app. Open the hosted HTTPS link, then use the browser menu and choose <strong>Install app</strong>.';}
-    else{p.innerHTML='Open your browser menu (usually ⋮ or the Share menu) and choose <strong>Install app</strong> or <strong>Add to Home Screen</strong>.';}
+    if(isIOS){
+      p.innerHTML='On your iPhone or iPad, tap the <strong>Share</strong> icon in Safari, then choose <strong>Add to Home Screen</strong> and tap <strong>Add</strong>.';
+    }else if(location.protocol!=='https:'&&location.hostname!=='localhost'){
+      p.innerHTML='This page must be published on a secure <strong>HTTPS</strong> website before your browser can install it as an app. Open the hosted HTTPS link, then try again.';
+    }else{
+      p.innerHTML='Chrome has not made its native install prompt available for this visit. Check that the site is not already installed and that its web app manifest and icons load correctly. If Chrome still does not offer the prompt, use Chrome menu <strong>⋮ → Install app</strong> or <strong>Add to Home screen</strong>.';
+    }
     help.hidden=false;
   });
   close?.addEventListener('click',()=>help.hidden=true);
-  help.addEventListener('click',e=>{if(e.target===help)help.hidden=true;});
-  if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')){
-    window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js').catch(err=>console.warn('RASM 360 offline support unavailable:',err)));
-  }
-})();
+  help.addEventListener('click',event=>{if(event.target===help)help.hidden=true;});
+})();;
 </script>
 
 <script>
